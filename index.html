@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asistente Visual</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .camera-container {
+            text-align: center;
+            margin: 20px 0;
+        }
+        #video, #canvas {
+            max-width: 100%;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+        }
+        .controls {
+            margin: 20px 0;
+            text-align: center;
+        }
+        button {
+            background: #4285f4;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            min-height: 100px;
+        }
+        .loading {
+            display: none;
+            text-align: center;
+            color: #4285f4;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>👁️ Asistente Visual</h1>
+        
+        <div class="camera-container">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas" style="display:none;"></canvas>
+        </div>
+        
+        <div class="controls">
+            <button id="startCamera">📷 Activar Cámara</button>
+            <button id="capture" disabled>🎯 Capturar y Describir</button>
+            <button id="upload">📁 Subir Imagen</button>
+            <input type="file" id="fileInput" accept="image/*" style="display:none;">
+        </div>
+        
+        <div>
+            <label>Nivel de detalle:</label>
+            <select id="detailLevel">
+                <option value="low">Bajo</option>
+                <option value="medium" selected>Medio</option>
+                <option value="high">Alto</option>
+            </select>
+        </div>
+        
+        <div class="loading" id="loading">
+            🔄 Procesando imagen...
+        </div>
+        
+        <div class="result" id="result">
+            <h3>📝 Descripción:</h3>
+            <p id="description">Aquí aparecerá la descripción de la imagen...</p>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const captureBtn = document.getElementById('capture');
+        const startCameraBtn = document.getElementById('startCamera');
+        const uploadBtn = document.getElementById('upload');
+        const fileInput = document.getElementById('fileInput');
+        const descriptionEl = document.getElementById('description');
+        const loadingEl = document.getElementById('loading');
+        const detailLevel = document.getElementById('detailLevel');
+
+        let stream = null;
+
+        // Activar cámara
+        startCameraBtn.addEventListener('click', async () => {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'environment' } 
+                });
+                video.srcObject = stream;
+                captureBtn.disabled = false;
+            } catch (err) {
+                alert('Error al acceder a la cámara: ' + err.message);
+            }
+        });
+
+        // Capturar imagen
+        captureBtn.addEventListener('click', () => {
+            const context = canvas.getContext('2d');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            context.drawImage(video, 0, 0);
+            
+            canvas.toBlob(blob => {
+                describeImage(blob);
+            }, 'image/jpeg', 0.8);
+        });
+
+        // Subir imagen
+        uploadBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files[0]) describeImage(e.target.files[0]);
+        });
+
+        // Enviar imagen al backend
+        async function describeImage(imageBlob) {
+            loadingEl.style.display = 'block';
+            
+            const formData = new FormData();
+            formData.append('image', imageBlob);
+            formData.append('detail_level', detailLevel.value);
+            formData.append('user_id', 1);
+
+            try {
+                const response = await fetch('http://localhost:5000/api/describe-image', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                
+                if (data.success) {
+                    descriptionEl.textContent = data.description;
+                    speakDescription(data.description);
+                } else {
+                    descriptionEl.textContent = 'Error: ' + data.error;
+                }
+            } catch (error) {
+                descriptionEl.textContent = 'Error de conexión: ' + error.message;
+            } finally {
+                loadingEl.style.display = 'none';
+            }
+        }
+
+        // Lectura en voz alta
+        function speakDescription(text) {
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'es-ES';
+                utterance.rate = 1.0;
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // Detener cámara al salir
+        window.addEventListener('beforeunload', () => {
+            if (stream) stream.getTracks().forEach(track => track.stop());
+        });
+    </script>
+</body>
+</html>
